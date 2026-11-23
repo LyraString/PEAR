@@ -12,16 +12,8 @@ PiPER 插件：`pear/deploy/station/control/robots/piper/`，站端配置：`exa
 
 ## 步骤
 
-标 **[可跳过]** 的是检查或一次性步骤。**最短路径：定义变量 → 2 → 3 → 6 → 7。**
-
-本机命令先定义（站端必须去掉代理和 ROS 的环境变量）：
-
-```bash
-cd ~/PEAR
-CLEAN="env -u PYTHONPATH -u ALL_PROXY -u all_proxy -u HTTP_PROXY -u http_proxy -u HTTPS_PROXY -u https_proxy"
-PS=/home/wwd/PEAR_work/envs/station/bin/pear-station
-CFG=examples/models/qwen3_8_27b_pear/deploy/piper_station.yaml
-```
+标 **[可跳过]** 的是检查或一次性步骤。**最短路径：2 → 3 → 6 → 7。**
+本机命令都在 `~/PEAR` 下运行，前缀 `env -u ...` 用于去掉代理和 ROS 的环境变量，不能省。
 
 **1. 装站端环境（一次，需联网）[已装过可跳过]**：`WORK_DIR=/home/wwd/PEAR_work bash scripts/install.sh station`
 
@@ -40,9 +32,17 @@ WORK_DIR=/data0/zhj/pear_work GPUS=1,2 RUN=/data0/zhj/pear_work/runs/pear_server
 **4. 只读检查（不使能）[可跳过]**。两臂上电、示教模式灯灭（这一点第 6 步也需要）：
 
 ```bash
-$CLEAN $PS piper check --config $CFG       # CAN 为 up、三个相机序列号、motion_blockers 为空
-$CLEAN $PS piper preflight --config $CFG   # 两臂关节、夹爪、法兰位姿
-$CLEAN $PS piper snapshot --frames 3 --config $CFG run_dir=/home/wwd/PEAR_work/runs/piper
+cd ~/PEAR
+# check：CAN 为 up、三个相机序列号、motion_blockers 为空；preflight：两臂关节、夹爪、法兰位姿
+env -u PYTHONPATH -u ALL_PROXY -u all_proxy -u HTTP_PROXY -u http_proxy -u HTTPS_PROXY -u https_proxy \
+  /home/wwd/PEAR_work/envs/station/bin/pear-station piper check \
+  --config examples/models/qwen3_8_27b_pear/deploy/piper_station.yaml
+env -u PYTHONPATH -u ALL_PROXY -u all_proxy -u HTTP_PROXY -u http_proxy -u HTTPS_PROXY -u https_proxy \
+  /home/wwd/PEAR_work/envs/station/bin/pear-station piper preflight \
+  --config examples/models/qwen3_8_27b_pear/deploy/piper_station.yaml
+env -u PYTHONPATH -u ALL_PROXY -u all_proxy -u HTTP_PROXY -u http_proxy -u HTTPS_PROXY -u https_proxy \
+  /home/wwd/PEAR_work/envs/station/bin/pear-station piper snapshot --frames 3 \
+  --config examples/models/qwen3_8_27b_pear/deploy/piper_station.yaml run_dir=/home/wwd/PEAR_work/runs/piper
 ```
 
 CAN 接口不是 up 时，参照 lerobot 仓库的 `teleoperate_piper.sh`（调用 `scripts/setup_piper_can.sh`）配置。
@@ -50,16 +50,24 @@ CAN 接口不是 up 时，参照 lerobot 仓库的 `teleoperate_piper.sh`（调�
 **5. 首次上机冒烟 [可跳过，仅首次上机用]**（手放急停，桌面清空）：左臂 J1 来回动约 1.7°，结束时两臂失能，要托住。
 
 ```bash
-$CLEAN $PS piper smoke --side left --yes --config $CFG run_dir=/home/wwd/PEAR_work/runs/piper
+cd ~/PEAR
+env -u PYTHONPATH -u ALL_PROXY -u all_proxy -u HTTP_PROXY -u http_proxy -u HTTPS_PROXY -u https_proxy \
+  /home/wwd/PEAR_work/envs/station/bin/pear-station piper smoke --side left --yes \
+  --config examples/models/qwen3_8_27b_pear/deploy/piper_station.yaml run_dir=/home/wwd/PEAR_work/runs/piper
 ```
 
 **6. 运行站端**
 
 ```bash
-export WORK_DIR=/home/wwd/PEAR_work STATION_CONFIG=$CFG SERVER=127.0.0.1:18000 NAME=pear \
-  RUN=/home/wwd/PEAR_work/runs/piper
-$CLEAN bash examples/models/qwen3_8_27b_pear/deploy/run_station.sh
+cd ~/PEAR
+env -u PYTHONPATH -u ALL_PROXY -u all_proxy -u HTTP_PROXY -u http_proxy -u HTTPS_PROXY -u https_proxy \
+  WORK_DIR=/home/wwd/PEAR_work \
+  STATION_CONFIG=examples/models/qwen3_8_27b_pear/deploy/piper_station.yaml \
+  SERVER=127.0.0.1:18000 NAME=pear RUN=/home/wwd/PEAR_work/runs/piper \
+  bash examples/models/qwen3_8_27b_pear/deploy/run_station.sh
 ```
+
+成功时终端停住并打印 `PiPER Control listening on ...` 和登录链接；立即回到提示符即为失败，上一行就是原因（如 `行 11: STATION_CONFIG: ...` 表示该变量为空）。
 
 在 Chrome 打开它打印的登录链接：Enable（两臂低速对齐）→ Home → 输入任务。任务记录、图片和视频在 `$RUN/tasks/<任务编号>/`，每个任务约 400 MB。
 
@@ -67,7 +75,7 @@ $CLEAN bash examples/models/qwen3_8_27b_pear/deploy/run_station.sh
 
 ## 常见问题
 
-- **`Unknown scheme for proxy URL 'socks://…'`**：shell 里设了代理，用上面的 `$CLEAN`。pytest 或站端报 `/opt/ros/...` 的 `lark` 缺失：同一原因（ROS 的 `PYTHONPATH`）。
+- **`Unknown scheme for proxy URL 'socks://…'`**：shell 里设了代理，命令前加 `env -u ...`（见第 6 步）。pytest 或站端报 `/opt/ros/...` 的 `lark` 缺失：同一原因（ROS 的 `PYTHONPATH`）。
 - **Ctrl+C 退不出、终端刷 `Camera worker exited`**：站端电机未关时拒绝退出（页面提示 `Exit deferred`）。先页面 Disable Motors；仍卡住就强制结束进程组，两臂会保持在原姿态，不会掉：
   `kill -KILL -- -$(ps -u $USER -o pgid,cmd | grep pear.deploy.station.cli | grep -v grep | awk '{print $1}' | head -1)`
 - **Home 报 `opening endpoint was not reached`**：夹爪到位容差太紧，`gripper_tolerance` 须不小于 0.03。
