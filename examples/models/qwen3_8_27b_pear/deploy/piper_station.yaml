@@ -1,0 +1,26 @@
+# Home poses and motion limits come from the PiPER plugin's config.yaml.
+# The head camera looks across the table at a shallow angle. Up in its image is +x and left is +y.
+robot_class: pear.deploy.station.control.robots.piper.robot.PiperRobot
+robot:
+  arms:
+    left:
+      adapter_serial: "002200364648570C20303731"
+    right:
+      adapter_serial: "002500224648570B20303731"
+  cameras:
+    - {role: left, serial: "939622073651"}
+    - {role: top, serial: "033422070009"}
+    - {role: right, serial: "017322071360"}
+
+run_dir: runs/piper
+default_model: served
+models:
+  served:
+    label: pear
+    client_class: pear.deploy.station.agent_loop.clients.vllm.VLLMClient
+    client:
+      base_url: http://127.0.0.1:18000/v1
+      model: pear
+      context_limit: 131072
+      max_images: 72
+      max_output_tokens: null

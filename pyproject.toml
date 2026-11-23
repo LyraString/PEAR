@@ -52,7 +52,8 @@ evalscope = ["evalscope", "emoji", "syllapy"]
 # pinocchio (pin), and the tests; the YAM's SDK comes from its commit (scripts/install/versions.env)
 station = [
     "numpy", "pyyaml", "pydantic", "omegaconf", "ruckig", "aiohttp", "pillow", "imageio-ffmpeg", "openai",
-    "pyrealsense2", "lerobot[feetech,kinematics]", "pin", "torch", "torchvision", "pytest", "pytest-xdist", "playwright",
+    "pyrealsense2", "lerobot[feetech,kinematics]", "pin", "scipy", "torch", "torchvision", "pytest", "pytest-xdist", "playwright",
+    "pyAgxArm @ https://github.com/agilexrobotics/pyAgxArm/archive/d90e234ba8e408cfa964b38aa9120b3131fc9f85.tar.gz",
 ]
 # the model server (pear/deploy/server): vLLM with the torch and FlashInfer it brings, Hydra and uvloop, and what the
 # model families' kernels compile with at the server's first start (the CUDA compiler with its headers, and ninja) next

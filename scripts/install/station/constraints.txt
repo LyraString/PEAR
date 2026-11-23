@@ -2315,6 +2315,8 @@ ptyprocess==0.7.0 \
 pure-eval==0.2.4 \
     --hash=sha256:260c2774686e651b79f8b8e7fc9d80b3599ea6a66334b47d5f4abb69fc2c0ea1 \
     --hash=sha256:96cae060a313cfaad51bb761278bfb0e62dc0248d9315a81173752dc546cd37a
+pyagxarm @ https://github.com/agilexrobotics/pyAgxArm/archive/d90e234ba8e408cfa964b38aa9120b3131fc9f85.tar.gz \
+    --hash=sha256:3cefceb98bfeeb494cfb7879e9f1f5b22a5bd3b5b4928c386caa8a90d3d10fbf
 pyarrow==25.0.1 \
     --hash=sha256:0b1edbb2f385a6a65e9711b62ba86ac54a7816a3f8d17bb3e8a5929d65fb2485 \
     --hash=sha256:0b726ad7e7b669be982b0c71c07fe4b037d654354130da79a7902a669e93a66b \

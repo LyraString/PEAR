@@ -1,0 +1,57 @@
+robot_class: pear.deploy.station.control.robots.piper.robot.PiperRobot
+port: 18800
+
+robot:
+  # Start model control at a low percentage and raise it after commissioning.
+  # The effect of this setting on JS tracking speed is unverified.
+  speed_percent: 20
+  enable_align_max_rad: 0.17  # maximum joint overshoot eligible for alignment at enable
+  enable_align_speed_percent: 10  # speed percentage for move_j during enable alignment
+  disable_on_close: false  # leave the controllers enabled when the station disconnects
+  # Initial commissioning values. Tune on the station.
+  position_tolerance: 0.02           # rad
+  gripper_tolerance: 0.03            # normalized opening; the grippers' measured maximum is 0.990-0.991
+  feedback_position_tolerance: 0.02  # rad / normalized opening
+  velocity_tolerance: 0.06           # rad/s / normalized opening per second
+  gripper_force_n: 1.0
+  home:
+    # J1–J6 in rad, read with preflight after hand-positioning the arms on 2026-11-21.
+    # The last value is the user-selected gripper opening of 0.6.
+    left_pose: [0.044, 0.539, -0.440, 0.084, 0.122, -0.043, 0.6]
+    right_pose: [-0.001, 0.552, -0.376, -0.080, 0.081, 0.000, 0.6]
+    joint_tolerance: [0.03, 0.03, 0.03, 0.03, 0.03, 0.03]
+    speed_scale: 1
+    limits:
+      velocity: &velocity [0.3, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3]
+      acceleration: &acceleration [0.6, 0.6, 0.6, 0.6, 0.6, 0.6, 1.2]
+      jerk: &jerk [2, 2, 2, 2, 2, 2, 6]
+    settle_window_s: 0.5
+    arrival_timeout_s: 30
+  arms:
+    left:
+      adapter_serial: ???
+      limits: &piper_limits
+        # SDK piper limits in rad, followed by normalized opening.
+        lower_bounds: [-2.617994, 0.0, -2.967060, -1.745330, -1.221730, -2.967060, 0.0]
+        upper_bounds: [2.617994, 3.141593, 0.0, 1.745330, 1.221730, 2.967060, 1.0]
+        velocity: *velocity
+        acceleration: *acceleration
+        jerk: *jerk
+        tracking_error: [0.15, 0.15, 0.15, 0.15, 0.15, 0.15, 0.12]
+    right:
+      adapter_serial: ???
+      limits: *piper_limits
+  cameras:
+    - role: left
+      serial: ???
+    - role: top
+      serial: ???
+    - role: right
+      serial: ???
+  geometry:
+    # Parallel bases at the same height.
+    base_spacing_m: 0.595
+    tool_offset_m: 0.145  # along the flange's +Z axis
+    max_rotation_rad: 3.141592653589793
+    position_residual_m: 0.0005
+    rotation_residual_rad: 0.005
