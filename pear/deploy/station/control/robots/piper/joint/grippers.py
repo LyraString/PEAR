@@ -16,6 +16,7 @@ class GripperOutcome(StrEnum):
     OPEN = "open"
     CLOSED_WITHOUT_CONFIRMED_OBJECT = "closed_without_confirmed_object"
     STOPPED_BEFORE_CLOSED = "stopped_before_closed"
+    STOPPED_BEFORE_OPEN = "stopped_before_open"
 
 
 class PiperGripperOperation(GripperOperation):
@@ -43,8 +44,7 @@ class PiperGripperOperation(GripperOperation):
         }
         self.rest_windows = {
             arm: SampleWindow(control_config, control_config.settle_window_s)
-            for arm, opens in self.opens_by_arm.items()
-            if not opens
+            for arm in self.opens_by_arm
         }
         self.updates_sent = 0
 
@@ -78,17 +78,16 @@ class PiperGripperOperation(GripperOperation):
             self.outcomes[arm] = GripperOutcome.OPEN if opens else GripperOutcome.CLOSED_WITHOUT_CONFIRMED_OBJECT
             return
 
-        if not opens:
-            control = self.control_config
-            window = self.rest_windows[arm]
-            window.add(state.sampled_monotonic_s, state.sample_id, opening)
-            samples = window.samples
-            if SampleWindow.is_complete(samples, control.settle_window_s, control.rate_hz) and (
-                float(np.ptp([sample.value for sample in samples])) <= tolerance
-            ):
-                self.outcomes[arm] = GripperOutcome.STOPPED_BEFORE_CLOSED
-                self.blocked_gripper_openings[arm] = opening
-                return
+        control = self.control_config
+        window = self.rest_windows[arm]
+        window.add(state.sampled_monotonic_s, state.sample_id, opening)
+        samples = window.samples
+        if SampleWindow.is_complete(samples, control.settle_window_s, control.rate_hz) and (
+            float(np.ptp([sample.value for sample in samples])) <= tolerance
+        ):
+            self.outcomes[arm] = GripperOutcome.STOPPED_BEFORE_OPEN if opens else GripperOutcome.STOPPED_BEFORE_CLOSED
+            self.blocked_gripper_openings[arm] = opening
+            return
 
         if now - self.endpoint_times[arm] > self.control_config.settle_timeout_s:
             direction = "opening" if opens else "closing"

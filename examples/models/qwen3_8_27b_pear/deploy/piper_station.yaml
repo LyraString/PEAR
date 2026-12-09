@@ -21,6 +21,8 @@ models:
     client:
       base_url: http://127.0.0.1:18000/v1
       model: pear
-      context_limit: 131072
-      max_images: 72
-      max_output_tokens: null
+      context_limit: 260096
+      max_images: 180
+      max_output_tokens: 16384
+      top_k: 20
+      repetition_penalty: 1.0

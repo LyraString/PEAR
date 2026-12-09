@@ -36,6 +36,7 @@ class FeedbackArm:
         self.stale_frames = set()
         self.joints, self.width_m = list(START[:-1]), START[-1] * 0.1
         self.minimum_width_m = 0.0
+        self.maximum_width_m = 0.1
         self._parser = SimpleNamespace()
         self.comm = SimpleNamespace(send_bus=self)
 
@@ -95,7 +96,7 @@ class FeedbackArm:
 
     def move_gripper_m(self, width, *, force):
         self.comm.send(("gripper_m", width))
-        self.width_m = max(width, self.minimum_width_m)
+        self.width_m = min(max(width, self.minimum_width_m), self.maximum_width_m)
 
     def enable(self):
         self.comm.send(("enable", None))
@@ -319,6 +320,27 @@ def test_station_frame_and_bounded_inverse_kinematics(station_config):
         kinematics.joint_target(START * 2, {"left": unreachable})
 
 
+def test_ik_lift_from_recorded_pose_finds_other_wrist_branch(station_config):
+    config = PiperRobot(station_config).robot_config
+    kinematics = PiperKinematics(config)
+    start = (1.327, 1.953, -0.573, 1.524, -0.930, -0.364, 0.0)
+    delta = CartesianDelta(side="right", delta_position_cm=[0, 0, 8], delta_rpy_rad=[0, 0, 0])
+
+    joints = kinematics.solve_arm("right", start, delta)
+
+    assert joints[4] > 0
+    limits = config.arms["right"].limits
+    assert np.all(joints >= limits.lower_bounds[: LAYOUT.joint_count])
+    assert np.all(joints <= limits.upper_bounds[: LAYOUT.joint_count])
+
+    start_pose = kinematics.pose("right", start)
+    goal_pose = kinematics.pose("right", (*joints, start[-1]))
+    displacement = goal_pose[:3, 3] - start_pose[:3, 3]
+    assert np.linalg.norm(displacement - [0, 0, 0.08]) <= config.geometry.position_residual_m
+    angle_error = kinematics.rotation_distance(start_pose[:3, :3], goal_pose[:3, :3])
+    assert angle_error <= config.geometry.rotation_residual_rad
+
+
 def test_station_executes_cartesian_action_and_one_arm_home(station_config, adapters):
     arms, _ = adapters
     for arm in arms.values():
@@ -340,3 +362,22 @@ def test_station_executes_cartesian_action_and_one_arm_home(station_config, adap
         assert closing.status == MotionStatus.COMPLETED, closing.error
         assert closing.gripper_outcomes == {"left": "stopped_before_closed"}
         assert not closing.target_reached
+
+        arms["testcan2"].maximum_width_m = 0.084
+        opening = robot.execute({"type": "gripper", "side": "left", "command": "open"}, timeout_s=8)
+        assert opening.status == MotionStatus.COMPLETED, opening.error
+        assert opening.gripper_outcomes == {"left": "stopped_before_open"}
+        assert not opening.target_reached
+        with pytest.raises(RuntimeError, match="Home opening did not complete"):
+            robot.home(side="left", timeout_s=8)
+
+
+def test_unreachable_message_reports_reachable_components_and_j5_limit(station_config):
+    kinematics = PiperKinematics(PiperRobot(station_config).robot_config)
+    right_stuck = (0.8503, 1.9066, -1.6221, -0.2374, 1.2168, 0.9006, 0.054)
+    delta = CartesianDelta(side="right", delta_position_cm=[2.0, 1.0, 1.5], delta_rpy_rad=[0.0, 0.0, 0.0])
+    with pytest.raises(UnreachablePoseError) as error:
+        kinematics.joint_target(START + right_stuck, {"right": delta})
+    message = str(error.value)
+    assert "Along the requested change it can go at most 14%" in message
+    assert "wrist pitch J5 hit +70° limit (use more negative roll or turn +yaw)" in message

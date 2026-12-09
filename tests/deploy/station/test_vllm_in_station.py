@@ -116,6 +116,14 @@ def service():
                     return
                 if mode == "partial":
                     return
+                if mode == "degenerate_run":
+                    send(chunk({"reasoning": "stuck" + "?" * 70}))
+                    time.sleep(0.2)
+                    return
+                if mode == "degenerate_alt":
+                    send(chunk({"reasoning": "stuck " + "?.\n" * 75}))
+                    time.sleep(0.2)
+                    return
                 send(chunk({"content": "complete answer"}, "length" if mode == "length" else "stop"))
                 if mode == "no_usage":
                     self.wfile.write(b"data: [DONE]\n\n")
@@ -497,3 +505,35 @@ def test_the_data_url_of_a_sent_image_names_a_jpeg(service, inputs):
 def test_the_client_refuses_an_argument_outside_what_it_takes(argument, message):
     with pytest.raises(ValueError, match=message):
         VLLMClient("system", timeout_s=TIMEOUT_S, **{"base_url": "http://server/v1", "model": "vllm", **argument})
+
+
+@pytest.mark.parametrize("bad_mode", ["degenerate_run", "degenerate_alt"])
+def test_degenerate_repetition_aborts_stream_and_resamples_cleanly(service, inputs, bad_mode):
+    url, calls, modes = service
+    modes.extend([bad_mode, "ok"])
+    events = []
+    client = VLLMClient("system", timeout_s=TIMEOUT_S, base_url=url, model="vllm")
+
+    try:
+        out = client.infer(inputs(0), on_event=lambda kind, data: events.append((kind, data)), cancellation=threading.Event())
+        assert out.answer == "complete answer"
+        assert out.reasoning == "visible thinking"
+        assert len(calls) == 2
+        assert any(kind.value == "notice" and "resampling (1/2)" in data["message"] for kind, data in events)
+        assert client.history[-1] == {"role": "assistant", "content": "complete answer", "reasoning": "visible thinking"}
+    finally:
+        client.close()
+
+
+def test_persistent_degenerate_repetition_fails_without_polluting_history(service, inputs):
+    url, calls, modes = service
+    modes.extend(["degenerate_alt", "degenerate_run", "degenerate_alt"])
+    client = VLLMClient("system", timeout_s=TIMEOUT_S, base_url=url, model="vllm")
+
+    try:
+        with pytest.raises(ValueError, match="repetition loop"):
+            client.infer(inputs(0), on_event=lambda *a: None, cancellation=threading.Event())
+        assert len(calls) == 3
+        assert len(client.history) == 1
+    finally:
+        client.close()

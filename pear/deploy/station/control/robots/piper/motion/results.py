@@ -34,7 +34,7 @@ class PiperMotionResult(MotionResult):
             status=status,
             error=error,
             to_model_state=None if kinematics is None else kinematics.quantities,
-            is_gripper_reached=GripperOutcome.STOPPED_BEFORE_CLOSED not in outcomes.values(),
+            is_gripper_reached={GripperOutcome.STOPPED_BEFORE_CLOSED, GripperOutcome.STOPPED_BEFORE_OPEN}.isdisjoint(outcomes.values()),
             gripper_outcomes=outcomes,
             gripper_outcome=next(iter(outcomes.values())) if len(outcomes) == 1 else None,
         )

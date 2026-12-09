@@ -14,6 +14,8 @@ NAME=${NAME:?the name the model is served under}
 RUN=${RUN:?the run directory}
 STATION_PYTHON=${STATION_PYTHON:-$WORK_DIR/envs/station/bin/python}
 MODEL_LABEL=Qwen3.8-27B # what the page calls the model
+CONTEXT_LIMIT=${CONTEXT_LIMIT:-260096} # the server's max_model_len: 65536 on two A100s (bf16), 260096 on four
+MAX_IMAGES=${MAX_IMAGES:-180}         # the server's image cap: 60 at 65536, 120 at 131072, 180 at 260096
 # ---- end user-adjustable ----
 
 # the one model the page offers: the server's, through its OpenAI API
@@ -23,4 +25,6 @@ exec "$STATION_PYTHON" -m pear.deploy.station.cli gui --config "$STATION_CONFIG"
   models.served.label="$MODEL_LABEL" \
   models.served.client_class=pear.deploy.station.agent_loop.clients.vllm.VLLMClient \
   models.served.client.base_url="http://$SERVER/v1" \
-  models.served.client.model="$NAME"
+  models.served.client.model="$NAME" \
+  models.served.client.context_limit="$CONTEXT_LIMIT" \
+  models.served.client.max_images="$MAX_IMAGES"

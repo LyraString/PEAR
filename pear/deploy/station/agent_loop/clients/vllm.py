@@ -35,6 +35,10 @@ class ImageCacheMiss(Exception):
     by its UUID alone."""
 
 
+class DegenerateOutput(Exception):
+    """Raised when a stream collapses into repetitive characters so the turn can abort early and resample."""
+
+
 @dataclass(kw_only=True)
 class VLLMProgress(TurnProgress):
     """One turn of the conversation while its request streams: the answer so far and what the server reports of the
@@ -79,6 +83,10 @@ class VLLMClient(ModelClient):
     TOP_K = -1  # the tokens the sampling keeps; -1: all of them
     REPETITION_PENALTY = 1  # the penalty on repeated tokens; 1: none
     REASONING_EFFORT = "xhigh"  # the reasoning effort the chat template is given, the one a station may ask for
+    DEGENERATE_RETRIES = 2  # automatic resamples when a stream collapses into repetitive characters
+    DEGENERATE_CHAR_RUN = 64  # consecutive identical characters that mark a degenerate stream
+    DEGENERATE_WINDOW_CHARS = 200  # trailing character window checked for low-diversity symbol loops
+    DEGENERATE_MAX_UNIQUE = 5  # maximum distinct characters allowed in a degenerate trailing window
 
     def __init__(
         self,
@@ -183,15 +191,35 @@ class VLLMClient(ModelClient):
         cancellation: threading.Event,
     ) -> ModelOutput:
         """Returns the model's answer to the conversation with ``model_input``; saved images the server's cache lost
-        are sent once more."""
-        turn = VLLMProgress(on_event=on_event, cancellation=cancellation, start_time=time.monotonic())
+        are sent once more, and streams that collapse into character repetition loops are resampled."""
+        resends_images = False
+        degenerate_retries = 0
+        start_time = time.monotonic()
 
-        try:
-            return await self._stream(openai_client, turn, model_input, resends_images=False)
-        except ImageCacheMiss:
-            turn.on_event(ModelEvent.NOTICE, {"message": "Image cache missed; resending saved images once."})
+        while True:
+            turn = VLLMProgress(on_event=on_event, cancellation=cancellation, start_time=start_time)
+            try:
+                return await self._stream(openai_client, turn, model_input, resends_images=resends_images)
+            except ImageCacheMiss:
+                if resends_images:
+                    raise
+                resends_images = True
+                turn.on_event(ModelEvent.NOTICE, {"message": "Image cache missed; resending saved images once."})
+            except DegenerateOutput as exc:
+                if degenerate_retries >= self.DEGENERATE_RETRIES:
+                    raise ValueError(str(exc)) from exc
+                degenerate_retries += 1
+                start_time = time.monotonic()
+                turn.on_event(
+                    ModelEvent.NOTICE,
+                    {
+                        "message": (
+                            "Repetitive output loop detected; aborting stream and resampling "
+                            f"({degenerate_retries}/{self.DEGENERATE_RETRIES})."
+                        )
+                    },
+                )
 
-        return await self._stream(openai_client, turn, model_input, resends_images=True)
 
     async def _stream(
         self, openai_client: AsyncOpenAI, turn: VLLMProgress, model_input: ModelInput, *, resends_images: bool
@@ -299,6 +327,10 @@ class VLLMClient(ModelClient):
             turn.has_visible_output = turn.has_visible_output or bool(reasoning_text or text)
             turn.reasoning += reasoning_text
             turn.answer += text
+            if (reasoning_text and self._is_degenerate(turn.reasoning, len(reasoning_text))) or (
+                text and self._is_degenerate(turn.answer, len(text))
+            ):
+                raise DegenerateOutput("vLLM output collapsed into a character repetition loop")
             if reasoning_text:
                 turn.on_event(
                     ModelEvent.REASONING_DELTA, {"text": reasoning_text, "reasoning_kind": ReasoningKind.FULL.value}
@@ -317,6 +349,26 @@ class VLLMClient(ModelClient):
             turn.on_event(ModelEvent.USAGE, {**turn.usage, "final": False})
             self._emit_performance(turn, RequestStatus.STREAMING)
             turn.last_usage_time = now
+
+    @classmethod
+    def _is_degenerate(cls, text: str, added_chars: int) -> bool:
+        """Whether the tail of ``text`` collapsed into a long single-character run or low-diversity symbol loop."""
+        if len(text) >= cls.DEGENERATE_CHAR_RUN:
+            tail = text[max(0, len(text) - added_chars - cls.DEGENERATE_CHAR_RUN) :]
+            run_char = ""
+            run_length = 0
+            for char in tail:
+                if char == run_char:
+                    run_length += 1
+                    if run_length >= cls.DEGENERATE_CHAR_RUN:
+                        return True
+                else:
+                    run_char = char
+                    run_length = 1
+        if len(text) >= cls.DEGENERATE_WINDOW_CHARS:
+            if len(set(text[-cls.DEGENERATE_WINDOW_CHARS :])) <= cls.DEGENERATE_MAX_UNIQUE:
+                return True
+        return False
 
     def _usage(self, chunk: ChatCompletionChunk) -> Usage:
         """Returns the token counts a chunk reports, with the model's context length."""

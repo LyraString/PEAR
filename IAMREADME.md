@@ -1,14 +1,13 @@
-# PEAR 部署到双 PiPER 实机
+# 双 PiPER 实机运行 PEAR
 
-模型在 A100（vLLM），站端（`pear-station`）在接机械臂的本机，两边经 SSH 端口转发通信。
+## 机器
+
+- **模型机（A100）**：`zhj@10.13.21.170`（内网 `172.16.5.30`），代码 `/data0/zhj/pear`，环境与权重 `/data0/zhj/pear_work`。
+- **本机（机器人 + 三个 RealSense）**：代码 `~/PEAR`，站端环境 `/home/wwd/PEAR_work/envs/station`。
+
+两机不直通：在 A100 上把 vLLM 开在 `127.0.0.1:8000`，本机用一条 `ssh -L` 转发到 `127.0.0.1:18000`，站端连 `127.0.0.1:18000`。
+
 PiPER 插件：`pear/deploy/station/control/robots/piper/`，站端配置：`examples/models/qwen3_8_27b_pear/deploy/piper_station.yaml`。
-
-## 固定参数
-
-- 固件 `v189`，CAN 1 Mbps；接口名 can0~can3 会变，站端按 USB-CAN 序列号匹配：左从臂 `002200364648570C20303731`，右从臂 `002500224648570B20303731`。
-- 相机 RealSense 640x480：左腕 `939622073651`，右腕 `017322071360`，顶视 `033422070009`。
-- 基座间距 0.595 m，工具偏移 0.145 m（沿法兰 +Z），夹爪量程 0.1 m（实测最大开口 0.990~0.991）。
-- Home、速度（20%）、使能对齐（10%）、各容差：见插件 `config.yaml`。
 
 ## 步骤
 
@@ -17,13 +16,16 @@ PiPER 插件：`pear/deploy/station/control/robots/piper/`，站端配置：`exa
 
 **1. 装站端环境（一次，需联网）[已装过可跳过]**：`WORK_DIR=/home/wwd/PEAR_work bash scripts/install.sh station`
 
-**2. A100 上启动模型**（前台运行，Ctrl+C 停止；先 `nvidia-smi` 选两张空闲卡，脚本会拒绝有他人进程的卡）：
+**2. A100 上启动模型**（前台运行，Ctrl+C 停止；先用 `nvidia-smi` 选两张或四张空闲卡，脚本会检查空闲显存）：
 
 ```bash
 cd /data0/zhj/pear
-WORK_DIR=/data0/zhj/pear_work GPUS=1,2 RUN=/data0/zhj/pear_work/runs/pear_server_a100 \
+WORK_DIR=/data0/zhj/pear_work GPUS=1,2,5,6 WEIGHT_FORMAT=bf16 \
+  SERVER_ENV=/data0/zhj/pear_work/envs/vllm033 RUN=/data0/zhj/pear_work/runs/pear_server_a100_bf16 \
   bash examples/models/qwen3_8_27b_pear/deploy/run_server_a100.sh
 ```
+
+`SERVER_ENV` 默认指向 `/data0/zhj/pear_work/envs/vllm033`（vLLM 0.33.0）。四卡 BF16（或两卡 NVFP4）默认上下文为 `260096`、图片上限 `180`；两卡 BF16（如 `GPUS=5,6`）默认上下文为 `65536`、图片上限 `60`。切换卡数前先停止当前模型服务。
 
 只启动一次。[可跳过] 另开终端验证：`curl http://127.0.0.1:8000/v1/models` 返回模型名 `pear`。
 
@@ -58,6 +60,8 @@ env -u PYTHONPATH -u ALL_PROXY -u all_proxy -u HTTP_PROXY -u http_proxy -u HTTPS
 
 **6. 运行站端**
 
+站端的上下文和图片上限要与第 2 步的服务端一致。默认按四卡（`CONTEXT_LIMIT=260096 MAX_IMAGES=180`）；两卡 BF16 时在下面命令的 `NAME=pear` 后加 `CONTEXT_LIMIT=65536 MAX_IMAGES=60`。
+
 ```bash
 cd ~/PEAR
 env -u PYTHONPATH -u ALL_PROXY -u all_proxy -u HTTP_PROXY -u http_proxy -u HTTPS_PROXY -u https_proxy \
@@ -78,10 +82,10 @@ env -u PYTHONPATH -u ALL_PROXY -u all_proxy -u HTTP_PROXY -u http_proxy -u HTTPS
 - **`Unknown scheme for proxy URL 'socks://…'`**：shell 里设了代理，命令前加 `env -u ...`（见第 6 步）。pytest 或站端报 `/opt/ros/...` 的 `lark` 缺失：同一原因（ROS 的 `PYTHONPATH`）。
 - **Ctrl+C 退不出、终端刷 `Camera worker exited`**：站端电机未关时拒绝退出（页面提示 `Exit deferred`）。先页面 Disable Motors；仍卡住就强制结束进程组，两臂会保持在原姿态，不会掉：
   `kill -KILL -- -$(ps -u $USER -o pgid,cmd | grep pear.deploy.station.cli | grep -v grep | awk '{print $1}' | head -1)`
-- **Home 报 `opening endpoint was not reached`**：夹爪到位容差太紧，`gripper_tolerance` 须不小于 0.03。
+- **Home 报 `opening endpoint was not reached`**：夹爪到位容差太紧，`gripper_tolerance` 须不小于 0.03；若指尖卡在容器内可改选 `Home (keep grippers)` 先抬出。
 - **使能被拒或臂搁在止挡上**：止挡处 J2、J3 比限位超出约 2°，使能会先低速对齐；超出超过 10° 则拒绝。
 - **`stale aggregate feedback`**：反馈延迟超过 0.1 s 即锁存故障，页面 Recover 无效，须重启站端。持续出现时先查对应臂是否掉电。
 - **`missing aggregate feedback`**：该臂没有反馈，多为臂未上电或线缆松动。
 - **示教**：臂上靠近夹爪的按键切换示教模式（绿灯），可手动摆姿态或收臂；运行站端前须切回正常（灯灭）。
-- **上下文**：每轮思考约 3k~5k token，131072 上限约 20 轮，复杂长任务会提示 context full 后停止。
-- **模型服务**：别重复启动；停止后用 `nvidia-smi` 确认两张卡的显存已释放。
+- **上下文**：每轮约 3.7k token、3 张图。两卡 BF16（65536 / 60 图）约 17 轮，四卡（260096 / 180 图）最多 60 轮，到达 token 或图片上限即停止（页面的 Context Usage 只显示 token）。
+- **模型服务**：别重复启动。停止后用 `nvidia-smi` 确认所选卡的显存已释放。
